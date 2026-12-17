@@ -1,6 +1,7 @@
 using System;
 using System.Threading;
 using System.Threading.Tasks;
+using NHSE.Core;
 using SysBot.Base;
 using SysBot.ACNHOrders.Twitch;
 using SysBot.ACNHOrders.Signalr;
@@ -13,6 +14,11 @@ namespace SysBot.ACNHOrders
         {
             static void Logger(string msg, string identity) => Console.WriteLine($"> [{DateTime.Now:hh:mm:ss tt}] - {identity}: {msg}");
             LogUtil.Forwarders.Add(Logger);
+
+            // NHSE's string loader isn't thread safe, so load every language before commands can load two at once
+            for (int i = 0; i < GameLanguage.LanguageCount; i++)
+                GameInfo.GetStrings(i);
+
             var bot = new CrossBot(config);
             Globals.Bot = bot;
             Globals.Hub = QueueHub.CurrentInstance;
