@@ -274,7 +274,18 @@ namespace SysBot.ACNHOrders
             try
             {
                 foreach (var guild in _client.Guilds)
-                    await SynchronizeGuildCommandsCoreAsync(guild).ConfigureAwait(false);
+                {
+                    // A failed Ready makes BotRunner log in again, so one server rejecting this is only logged, while too many commands still stops startup
+                    try
+                    {
+                        await SynchronizeGuildCommandsCoreAsync(guild).ConfigureAwait(false);
+                    }
+                    catch (Exception ex) when (ex is not InvalidOperationException)
+                    {
+                        await Log(new LogMessage(LogSeverity.Error, "SysCord",
+                            $"Failed to synchronize application commands for guild {guild.Id} ({guild.Name}).", ex)).ConfigureAwait(false);
+                    }
+                }
             }
             finally
             {
