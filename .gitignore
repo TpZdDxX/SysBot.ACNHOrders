@@ -359,3 +359,7 @@ br.bash
 
 # local build output
 out/
+
+# Private order drafts, saved panel IDs, and user order history
+OrderData/
+UserOrder/
