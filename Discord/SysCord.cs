@@ -60,7 +60,8 @@ namespace SysBot.ACNHOrders
             _interactions = new InteractionService(_client, new InteractionServiceConfig
             {
                 LogLevel = LogSeverity.Info,
-                DefaultRunMode = Discord.Interactions.RunMode.Sync,
+                // Runs interactions on the thread pool so long running ones can't block the gateway
+                DefaultRunMode = Discord.Interactions.RunMode.Async,
             });
 
             _client.Log += Log;
@@ -443,6 +444,12 @@ namespace SysBot.ACNHOrders
             ConfigureCommandSuffix();
 
             _client.InteractionCreated += HandleInteractionAsync;
+            // Async interactions finish after ExecuteAsync returns, so their errors only arrive here
+            _interactions.InteractionExecuted += async (_, context, result) =>
+            {
+                if (!result.IsSuccess)
+                    await HandleInteractionFailureAsync(context, result).ConfigureAwait(false);
+            };
         }
 
         public async Task Disconnect()
@@ -644,7 +651,6 @@ namespace SysBot.ACNHOrders
                 }
             }
 
-            Discord.Interactions.IResult result;
             if (arg is SocketAutocompleteInteraction autocomplete)
             {
                 var info = _interactions.SlashCommands.FirstOrDefault(command => IsCommandNameForBase(autocomplete.Data.CommandName, command.Name));
@@ -664,25 +670,22 @@ namespace SysBot.ACNHOrders
                 var pattern = InteractionRouting.FindPattern(component.Data.CustomId, _commandSuffix?[1..], _interactions.ComponentCommands.Select(command => command.Name));
                 var command = _interactions.ComponentCommands.First(candidate => candidate.Name == pattern);
                 InteractionRouting.BindMatches(ctx, component.Data.CustomId, command.Name);
-                result = await command.ExecuteAsync(ctx, _services).ConfigureAwait(false);
+                await command.ExecuteAsync(ctx, _services).ConfigureAwait(false);
             }
             else if (arg is SocketModal modal)
             {
                 var pattern = InteractionRouting.FindPattern(modal.Data.CustomId, _commandSuffix?[1..], _interactions.ModalCommands.Select(command => command.Name));
                 var command = _interactions.ModalCommands.First(candidate => candidate.Name == pattern);
                 InteractionRouting.BindMatches(ctx, modal.Data.CustomId, command.Name);
-                result = await command.ExecuteAsync(ctx, _services).ConfigureAwait(false);
+                await command.ExecuteAsync(ctx, _services).ConfigureAwait(false);
             }
             else if (arg is SocketSlashCommand slashCommand)
             {
-                var suffixedResult = await TryExecuteSuffixedCommandAsync(ctx, slashCommand).ConfigureAwait(false);
-                result = suffixedResult ?? await _interactions.ExecuteCommandAsync(ctx, _services).ConfigureAwait(false);
+                if (await TryExecuteSuffixedCommandAsync(ctx, slashCommand).ConfigureAwait(false) == null)
+                    await _interactions.ExecuteCommandAsync(ctx, _services).ConfigureAwait(false);
             }
             else
-                result = await _interactions.ExecuteCommandAsync(ctx, _services).ConfigureAwait(false);
-
-            if (!result.IsSuccess)
-                await HandleInteractionFailureAsync(ctx, result).ConfigureAwait(false);
+                await _interactions.ExecuteCommandAsync(ctx, _services).ConfigureAwait(false);
         }
 
         private bool OwnsInteraction(SocketInteraction interaction)
@@ -731,7 +734,7 @@ namespace SysBot.ACNHOrders
         private bool IsCommandNameForBase(string commandName, string baseName) =>
             commandName.Equals(GetSlashCommandName(baseName), StringComparison.OrdinalIgnoreCase);
 
-        private static async Task HandleInteractionFailureAsync(SocketInteractionContext context, Discord.Interactions.IResult result)
+        private static async Task HandleInteractionFailureAsync(IInteractionContext context, Discord.Interactions.IResult result)
         {
             var message = result.Error == InteractionCommandError.Exception
                 ? "The command failed unexpectedly. The bot owner can check the logs for details."
